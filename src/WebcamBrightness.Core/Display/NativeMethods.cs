@@ -113,4 +113,20 @@ internal static class NativeMethods
     internal static extern bool SetMonitorBrightness(
         IntPtr hPhysicalMonitor,
         uint newBrightness);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetVCPFeatureAndVCPFeatureReply(
+        IntPtr hPhysicalMonitor,
+        byte vcpCode,
+        out uint vcpCodeType,
+        out uint currentValue,
+        out uint maximumValue);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetVCPFeature(
+        IntPtr hPhysicalMonitor,
+        byte vcpCode,
+        uint newValue);
 }

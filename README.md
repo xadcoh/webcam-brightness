@@ -55,7 +55,7 @@ The manual slider, monitor selector, and camera selector are disabled while gest
 - An external monitor connected through HDMI, or another connection that passes DDC/CI. Some docks, HDMI switches, and adapters do not pass DDC/CI; a direct HDMI cable is the most reliable setup.
 - No administrator rights are required.
 
-The app only controls the monitor's DDC/CI luminance (VCP 0x10) through `dxva2.dll`'s high-level monitor configuration API. It does **not** use the laptop panel's WMI brightness, software gamma, or a dark overlay. Only monitors with a readable/controllable brightness range are listed.
+The app only controls the monitor's DDC/CI luminance. It tries the direct low-level **VCP 0x10** `GetVCPFeatureAndVCPFeatureReply` / `SetVCPFeature` path first, because many external monitors do not implement Windows' high-level brightness API correctly. If low-level reads are unsupported, it falls back to `GetMonitorBrightness` / `SetMonitorBrightness`. Both are in `dxva2.dll`; no vendor utility is needed. It does **not** use the laptop panel's WMI brightness, software gamma, or a dark overlay. Only monitors with a readable/controllable brightness range are listed.
 
 Brightness is limited to **10–100%** for both the slider and the gesture. This floor keeps a recognition glitch or a wild hand movement from leaving the monitor black. The DDC/CI writer coalesces requests and sends at most one write per 120 ms.
 
@@ -73,6 +73,7 @@ This app uses the correct boundary: a normal per-user tray app, started at sign-
 - **Efficient inference.** Capture is requested at 640×480. Frames are processed at most 15 times per second. Once a palm is found, the landmark model reuses that crop for two more processed frames before running full-frame palm detection again. A low-presence or missing hand forces immediate re-detection.
 - **CPU inference.** ONNX Runtime uses the CPU execution provider with two inference threads; no GPU or DirectML runtime is required.
 - **Slow I/O stays off the UI.** DDC/CI reads/writes run on a dedicated worker; camera and inference run on a separate worker. The tray/UI thread only handles messages and paints state.
+- **Diagnostics are local too.** The optional diagnostics log contains monitor names, device IDs, raw brightness values, and Win32 error codes. It never receives camera frames or gesture imagery.
 
 The gesture detector, DDC writer, and camera worker are all created lazily or owned by the tray app. With gesture control off, no camera capture or inference worker is running.
 
@@ -106,13 +107,15 @@ Out-of-range values are clamped, and a missing or corrupt file falls back to def
 
 ## Troubleshooting
 
-### "No DDC/CI brightness-capable monitor found"
+### "No DDC/CI-capable monitor responded"
 
 - Turn DDC/CI **on** in the monitor's own menu. Some monitors have a separate "DDC/CI luminance" or similar option.
 - Reconnect the HDMI cable directly, wake the monitor, and click **Refresh**. The app also re-enumerates automatically after Windows reports a display change.
 - Try another HDMI port or cable. Cheap HDMI splitters, capture boxes, KVM switches, and some docks do not forward DDC/CI.
 - The laptop's internal display normally does not expose brightness through DDC/CI; it is expected not to appear in this list.
 - The monitor must answer the brightness read before it is listed. If the monitor is asleep or on a different input, wake it or switch to the PC input and refresh.
+- If it still does not appear, right-click the tray icon and choose **Open diagnostics log**. The file is at `%LOCALAPPDATA%\WebcamBrightness\diagnostics.log` and is reset on each app launch. It records each display found, physical-monitor handle acquisition, and the result of both low-level VCP 0x10 and high-level brightness calls, which is enough to tell whether Windows sees the monitor at all and which DDC/CI path answered.
+- Version 1.1.0 fixes both known causes of an empty list: the first build discarded dxva2's valid physical-monitor handle **0** (the handle Windows returns for the first physical monitor in a process), and it relied only on the high-level brightness API. This build accepts handle 0, retries physical-handle acquisition, tries low-level VCP 0x10 first, and records both paths in the diagnostics log.
 
 ### Camera problems
 

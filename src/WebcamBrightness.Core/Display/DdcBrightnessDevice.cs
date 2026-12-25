@@ -2,13 +2,16 @@ namespace WebcamBrightness.Core.Display;
 
 /// <summary>
 /// Owns the physical-monitor handles for one HMONITOR and reads/writes VCP 0x10
-/// through the Windows high-level monitor configuration API (dxva2.dll).
+/// through dxva2.dll. Direct low-level VCP 0x10 is preferred because many
+/// external monitors do not implement the high-level Monitor Configuration API;
+/// the high-level API is used when a monitor does not answer low-level reads.
 /// Callers must not use an instance concurrently from several threads.
 /// </summary>
 public sealed class DdcBrightnessDevice : IDisposable
 {
     private NativeMethods.PhysicalMonitor[] _physicalMonitors;
     private readonly int _index;
+    private DdcBrightnessMethod _method;
     private bool _disposed;
 
     private DdcBrightnessDevice(NativeMethods.PhysicalMonitor[] physicalMonitors, int index)
@@ -26,31 +29,31 @@ public sealed class DdcBrightnessDevice : IDisposable
     public static DdcBrightnessDevice? Open(MonitorDescriptor descriptor)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        if (!NativeMethods.GetNumberOfPhysicalMonitorsFromHMONITOR(descriptor.MonitorHandle, out var count) ||
-            count == 0 ||
-            count > 64 ||
-            descriptor.PhysicalIndex < 0 ||
-            descriptor.PhysicalIndex >= count)
+        if (!DdcIo.TryAcquirePhysicalMonitors(descriptor.MonitorHandle, out var physical))
         {
             return null;
         }
 
-        var physical = new NativeMethods.PhysicalMonitor[count];
-        if (!NativeMethods.GetPhysicalMonitorsFromHMONITOR(descriptor.MonitorHandle, count, physical))
+        if (descriptor.PhysicalIndex < 0 || descriptor.PhysicalIndex >= physical.Length)
         {
+            NativeMethods.DestroyPhysicalMonitors((uint)physical.Length, physical);
             return null;
         }
 
         var device = new DdcBrightnessDevice(physical, descriptor.PhysicalIndex);
-        if (!device.TryRead(out var current, out var minimum, out var maximum) || maximum <= minimum)
+        if (!DdcIo.TryReadBrightness(device.Handle, out var reading))
         {
             device.Dispose();
             return null;
         }
 
-        device.CurrentRaw = current;
-        device.MinimumRaw = minimum;
-        device.MaximumRaw = maximum;
+        device._method = reading.Method;
+        device.CurrentRaw = reading.Current;
+        device.MinimumRaw = reading.Minimum;
+        device.MaximumRaw = reading.Maximum;
+        DdcDiagnostics.Write(
+            $"  opened '{descriptor.FriendlyName}' via {reading.Method}: " +
+            $"raw={reading.Current} ({reading.Minimum}..{reading.Maximum})");
         return device;
     }
 
@@ -62,7 +65,16 @@ public sealed class DdcBrightnessDevice : IDisposable
             return false;
         }
 
-        return NativeMethods.GetMonitorBrightness(Handle, out minimum, out current, out maximum);
+        if (DdcIo.TryReadBrightness(Handle, out var reading))
+        {
+            current = reading.Current;
+            minimum = reading.Minimum;
+            maximum = reading.Maximum;
+            return true;
+        }
+
+        current = minimum = maximum = 0;
+        return false;
     }
 
     public bool TrySet(uint raw)
@@ -72,7 +84,7 @@ public sealed class DdcBrightnessDevice : IDisposable
             return false;
         }
 
-        return NativeMethods.SetMonitorBrightness(Handle, raw);
+        return DdcIo.TrySetBrightness(Handle, _method, raw);
     }
 
     public void Dispose()

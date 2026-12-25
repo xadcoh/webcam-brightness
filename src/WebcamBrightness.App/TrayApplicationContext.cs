@@ -1,6 +1,7 @@
 using WebcamBrightness.App.Forms;
 using WebcamBrightness.App.Services;
 using WebcamBrightness.Core.Display;
+using System.Diagnostics;
 
 namespace WebcamBrightness.App;
 
@@ -16,6 +17,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _monitorMenu;
     private readonly ToolStripMenuItem _startupItem;
     private readonly ToolStripMenuItem _osdItem;
+    private readonly ToolStripMenuItem _diagnosticsItem;
     private readonly ToolStripMenuItem _exitItem;
     private readonly BrightnessOsdForm _osd;
     private readonly NativeMessageWindow _messageWindow;
@@ -41,6 +43,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _monitorMenu = new ToolStripMenuItem("Output monitor");
         _startupItem = new ToolStripMenuItem("Start with Windows", null, OnStartupMenuItemClick);
         _osdItem = new ToolStripMenuItem("Brightness overlay", null, OnOsdMenuItemClick);
+        _diagnosticsItem = new ToolStripMenuItem("Open diagnostics log", null, OnDiagnosticsMenuItemClick);
         _exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication());
 
         _menu = new ContextMenuStrip();
@@ -52,6 +55,7 @@ public sealed class TrayApplicationContext : ApplicationContext
             _monitorMenu,
             _startupItem,
             _osdItem,
+            _diagnosticsItem,
             new ToolStripSeparator(),
             _exitItem,
         ]);
@@ -122,6 +126,27 @@ public sealed class TrayApplicationContext : ApplicationContext
     private void OnOsdMenuItemClick(object? sender, EventArgs e)
     {
         _controller.SetShowOsd(!_controller.ShowOsd);
+    }
+
+    private void OnDiagnosticsMenuItemClick(object? sender, EventArgs e)
+    {
+        _controller.WriteDiagnosticLine("Diagnostics log opened from the tray menu.");
+        try
+        {
+            var startInfo = new ProcessStartInfo("notepad.exe")
+            {
+                UseShellExecute = true,
+            };
+            startInfo.ArgumentList.Add(_controller.DiagnosticsLogPath);
+            Process.Start(startInfo);
+        }
+        catch (Exception ex)
+        {
+            _controller.WriteDiagnosticLine("Could not open diagnostics log: " + ex.Message);
+            ShowWarning(
+                "Could not open the diagnostics log automatically. Its path is:" +
+                Environment.NewLine + Environment.NewLine + _controller.DiagnosticsLogPath);
+        }
     }
 
     private void OnHotkeyPressed()

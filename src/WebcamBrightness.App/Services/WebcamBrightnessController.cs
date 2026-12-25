@@ -13,6 +13,7 @@ public sealed class WebcamBrightnessController : IDisposable
     private readonly SettingsStore _settingsStore;
     private readonly AppSettings _settings;
     private readonly BrightnessService _brightness;
+    private readonly AppDiagnosticsLog _diagnostics = new();
     private readonly List<MonitorDescriptor> _monitors = [];
     private MonitorDescriptor? _selectedMonitor;
     private GestureWorker? _gestureWorker;
@@ -25,6 +26,9 @@ public sealed class WebcamBrightnessController : IDisposable
 
     public WebcamBrightnessController(SettingsStore? settingsStore = null)
     {
+        _diagnostics.StartSession();
+        DdcDiagnostics.Sink = _diagnostics.Write;
+        _diagnostics.Write($"Application version: {typeof(WebcamBrightnessController).Assembly.GetName().Version}");
         _settingsStore = settingsStore ?? new SettingsStore();
         _settings = _settingsStore.Load();
         _startWithWindows = StartupRegistration.IsEnabled();
@@ -69,14 +73,17 @@ public sealed class WebcamBrightnessController : IDisposable
 
     public int TargetFps => _settings.TargetFps;
 
+    public string DiagnosticsLogPath => _diagnostics.FilePath;
+
     public string BrightnessStatus
     {
         get
         {
             if (_selectedMonitor is null)
             {
-                return _monitorEnumerationError
-                       ?? "No DDC/CI brightness-capable monitor found. Enable DDC/CI in the monitor menu, check the HDMI connection, then click Refresh.";
+                return _monitorEnumerationError is not null
+                    ? "Monitor enumeration failed: " + _monitorEnumerationError
+                    : "No DDC/CI-capable monitor responded. Check DDC/CI and HDMI, click Refresh; if it still fails, open the diagnostics log from the tray menu.";
             }
 
             if (HasBrightnessControl)
@@ -97,6 +104,7 @@ public sealed class WebcamBrightnessController : IDisposable
         }
 
         IReadOnlyList<MonitorDescriptor> discovered;
+        _diagnostics.Write("RefreshMonitors requested.");
         try
         {
             discovered = MonitorCatalog.Enumerate();
@@ -106,10 +114,14 @@ public sealed class WebcamBrightnessController : IDisposable
         {
             discovered = [];
             _monitorEnumerationError = ex.Message;
+            _diagnostics.Write($"MonitorCatalog.Enumerate threw {ex.GetType().Name}: {ex.Message}");
         }
 
         _monitors.Clear();
         _monitors.AddRange(discovered);
+        _diagnostics.Write(
+            $"Enumeration produced {_monitors.Count} brightness-capable monitor(s): " +
+            string.Join("; ", _monitors.Select(m => $"{m.FriendlyName} [{m.StableId}]")));
 
         MonitorDescriptor? target = null;
         if (_selectedMonitor is not null)
@@ -133,7 +145,15 @@ public sealed class WebcamBrightnessController : IDisposable
             _settingsStore.Save(_settings);
         }
 
-        _brightness.SelectMonitor(target);
+        _diagnostics.Write(
+            target is null
+                ? "No target monitor selected."
+                : $"Selected target '{target.FriendlyName}' device='{target.DeviceName}' id='{target.StableId}' raw={target.CurrentRaw} ({target.MinimumRaw}..{target.MaximumRaw}).");
+        var opened = _brightness.SelectMonitor(target);
+        _diagnostics.Write(
+            opened
+                ? "Brightness device opened successfully."
+                : target is null ? "No monitor to open." : "Brightness device could not be opened for the selected target.");
 
         if (_gestureEnabled && !_brightness.HasDevice)
         {
@@ -157,6 +177,7 @@ public sealed class WebcamBrightnessController : IDisposable
         }
 
         _selectedMonitor = monitor;
+        _diagnostics.Write($"SelectMonitor: '{monitor.FriendlyName}' id='{monitor.StableId}'.");
         _settings.TargetMonitorId = monitor.StableId;
         _settingsStore.Save(_settings);
         _brightness.SelectMonitor(monitor);
@@ -282,6 +303,11 @@ public sealed class WebcamBrightnessController : IDisposable
         OnStateChanged();
     }
 
+    public void WriteDiagnosticLine(string message)
+    {
+        _diagnostics.Write(message);
+    }
+
     private void OnGestureWorkerStatus(GestureWorker worker, GestureStatus status)
     {
         if (_disposed || !ReferenceEquals(_gestureWorker, worker))
@@ -326,6 +352,7 @@ public sealed class WebcamBrightnessController : IDisposable
             return;
         }
 
+        _diagnostics.Write("DDC/CI fault: " + message);
         if (_gestureEnabled)
         {
             StopGestureInternal("Gesture control stopped because DDC/CI is unavailable: " + message);
@@ -398,5 +425,6 @@ public sealed class WebcamBrightnessController : IDisposable
         _brightness.Faulted -= OnBrightnessFaulted;
         _brightness.Dispose();
         _settingsStore.Save(_settings);
+        _diagnostics.Write("Application controller disposed.");
     }
 }

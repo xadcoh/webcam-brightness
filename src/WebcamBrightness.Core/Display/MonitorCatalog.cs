@@ -29,18 +29,14 @@ public static class MonitorCatalog
     {
         var displays = GetDisplayMonitors();
         var result = new List<MonitorDescriptor>();
+        DdcDiagnostics.Write($"MonitorCatalog: EnumDisplayMonitors returned {displays.Count} display(s).");
 
         foreach (var display in displays)
         {
-            if (!NativeMethods.GetNumberOfPhysicalMonitorsFromHMONITOR(display.Handle, out var count) ||
-                count == 0 ||
-                count > 64)
-            {
-                continue;
-            }
-
-            var physical = new NativeMethods.PhysicalMonitor[count];
-            if (!NativeMethods.GetPhysicalMonitorsFromHMONITOR(display.Handle, count, physical))
+            DdcDiagnostics.Write(
+                $"  display '{display.Info.DeviceName}' primary={(display.Info.Flags & NativeMethods.MonitorInfoPrimary) != 0} " +
+                $"hMonitor=0x{display.Handle.ToInt64():X}");
+            if (!DdcIo.TryAcquirePhysicalMonitors(display.Handle, out var physical))
             {
                 continue;
             }
@@ -60,23 +56,22 @@ public static class MonitorCatalog
                 var deviceBaseId = string.IsNullOrWhiteSpace(deviceId)
                     ? display.Info.DeviceName
                     : deviceId;
+                DdcDiagnostics.Write(
+                    haveDisplayDevice
+                        ? $"    display device: '{deviceString}', id='{deviceId}'"
+                        : "    EnumDisplayDevices: failed; using the GDI display name as identity");
 
                 for (var i = 0; i < physical.Length; i++)
                 {
                     var handle = physical[i].Handle;
-                    if (handle == IntPtr.Zero)
-                    {
-                        continue;
-                    }
-
-                    if (!NativeMethods.GetMonitorBrightness(handle, out var minimum, out var current, out var maximum) ||
-                        maximum == 0 ||
-                        maximum <= minimum)
-                    {
-                        continue;
-                    }
-
                     var description = physical[i].Description?.Trim();
+                    DdcDiagnostics.Write(
+                        $"    physical[{i}]: description='{description}', handle=0x{handle.ToInt64():X}");
+                    if (!DdcIo.TryReadBrightness(handle, out var brightness))
+                    {
+                        continue;
+                    }
+
                     var friendlyName = !string.IsNullOrWhiteSpace(description)
                         ? description
                         : !string.IsNullOrWhiteSpace(deviceString)
@@ -89,18 +84,22 @@ public static class MonitorCatalog
                         display.Info.DeviceName,
                         (display.Info.Flags & NativeMethods.MonitorInfoPrimary) != 0,
                         i,
-                        minimum,
-                        current,
-                        maximum,
+                        brightness.Minimum,
+                        brightness.Current,
+                        brightness.Maximum,
                         display.Handle));
+                    DdcDiagnostics.Write(
+                        $"    accepted physical[{i}] via {brightness.Method}: " +
+                        $"raw={brightness.Current} ({brightness.Minimum}..{brightness.Maximum}), name='{friendlyName}'");
                 }
             }
             finally
             {
-                NativeMethods.DestroyPhysicalMonitors(count, physical);
+                NativeMethods.DestroyPhysicalMonitors((uint)physical.Length, physical);
             }
         }
 
+        DdcDiagnostics.Write($"MonitorCatalog: {result.Count} DDC/CI-capable monitor(s) accepted.");
         return result;
     }
 
