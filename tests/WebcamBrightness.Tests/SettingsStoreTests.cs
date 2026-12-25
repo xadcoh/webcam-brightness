@@ -1,0 +1,102 @@
+using WebcamBrightness.Core.Configuration;
+
+namespace WebcamBrightness.Tests;
+
+internal static class SettingsStoreTests
+{
+    public static void RunAll()
+    {
+        Console.WriteLine("Settings");
+
+        TestHarness.Run("defaults are sensible and normalization clamps bad values", () =>
+        {
+            var settings = new AppSettings
+            {
+                CameraIndex = 999,
+                GestureGain = double.NaN,
+                TargetFps = 1,
+                TargetMonitorId = "  ",
+            };
+            settings.Normalize();
+            TestHarness.Equal(20, settings.CameraIndex);
+            TestHarness.Equal(1.5, settings.GestureGain);
+            TestHarness.Equal(5, settings.TargetFps);
+            TestHarness.Assert(settings.TargetMonitorId is null, "Whitespace monitor id should become null.");
+
+            settings.CameraIndex = -4;
+            settings.GestureGain = 99;
+            settings.TargetFps = 999;
+            settings.Normalize();
+            TestHarness.Equal(0, settings.CameraIndex);
+            TestHarness.Equal(3.0, settings.GestureGain);
+            TestHarness.Equal(30, settings.TargetFps);
+        });
+
+        TestHarness.Run("settings round-trip through JSON and overwrite atomically", () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "WebcamBrightnessTests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var path = Path.Combine(directory, "settings.json");
+                var store = new SettingsStore(path);
+                var original = new AppSettings
+                {
+                    TargetMonitorId = @"MONITOR\GSM123#0",
+                    CameraIndex = 2,
+                    GestureGain = 1.8,
+                    TargetFps = 12,
+                    ShowOsd = false,
+                };
+                TestHarness.Assert(store.Save(original), "Save failed.");
+                var json = File.ReadAllText(path);
+                TestHarness.Assert(json.Contains("\"cameraIndex\": 2", StringComparison.Ordinal), "JSON is not camelCase.");
+                TestHarness.Assert(!File.Exists(path + ".tmp"), "Temporary file was left behind.");
+
+                var loaded = store.Load();
+                TestHarness.Equal(original.TargetMonitorId, loaded.TargetMonitorId);
+                TestHarness.Equal(2, loaded.CameraIndex);
+                TestHarness.Equal(1.8, loaded.GestureGain);
+                TestHarness.Equal(12, loaded.TargetFps);
+                TestHarness.Equal(false, loaded.ShowOsd);
+
+                original.TargetMonitorId = null;
+                original.CameraIndex = 0;
+                TestHarness.Assert(store.Save(original), "Second save failed.");
+                loaded = store.Load();
+                TestHarness.Assert(loaded.TargetMonitorId is null, "Overwrite did not persist null monitor id.");
+                TestHarness.Equal(0, loaded.CameraIndex);
+            }
+            finally
+            {
+                try { Directory.Delete(directory, recursive: true); } catch { /* best-effort test cleanup */ }
+            }
+        });
+
+        TestHarness.Run("missing and corrupt files fall back to defaults", () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "WebcamBrightnessTests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var path = Path.Combine(directory, "settings.json");
+                var store = new SettingsStore(path);
+                var defaults = store.Load();
+                TestHarness.Equal(0, defaults.CameraIndex);
+                TestHarness.Equal(1.5, defaults.GestureGain);
+                TestHarness.Equal(15, defaults.TargetFps);
+                TestHarness.Equal(true, defaults.ShowOsd);
+
+                File.WriteAllText(path, "{ definitely not json");
+                var fallback = store.Load();
+                TestHarness.Equal(15, fallback.TargetFps);
+            }
+            finally
+            {
+                try { Directory.Delete(directory, recursive: true); } catch { /* best-effort test cleanup */ }
+            }
+        });
+
+        Console.WriteLine();
+    }
+}

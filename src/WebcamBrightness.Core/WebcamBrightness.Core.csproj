@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>WebcamBrightness.Core</RootNamespace>
+    <AssemblyName>WebcamBrightness.Core</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="OpenCvSharp4" Version="4.14.0.20261127" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.14.0.20261127" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The two MediaPipe Hands models are embedded so the published app is self-contained. -->
+    <EmbeddedResource Include="Models\palm_detection_full_Nx3x192x192.onnx"
+                      LogicalName="WebcamBrightness.Core.Models.palm_detection_full_Nx3x192x192.onnx" />
+    <EmbeddedResource Include="Models\hand_landmark_full_Nx3x224x224.onnx"
+                      LogicalName="WebcamBrightness.Core.Models.hand_landmark_full_Nx3x224x224.onnx" />
+  </ItemGroup>
+
+</Project>
