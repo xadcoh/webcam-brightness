@@ -5,6 +5,7 @@ public enum BrightnessChangeSource
     Initial,
     Manual,
     Gesture,
+    Auto,
 }
 
 public sealed class BrightnessChangedEventArgs : EventArgs

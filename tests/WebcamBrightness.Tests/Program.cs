@@ -11,6 +11,7 @@ internal static class Program
         GestureTests.RunAll();
         BrightnessMathTests.RunAll();
         SettingsStoreTests.RunAll();
+        AmbientAutoTests.RunAll();
         VisionTests.RunAll();
 
         return TestHarness.Finish();

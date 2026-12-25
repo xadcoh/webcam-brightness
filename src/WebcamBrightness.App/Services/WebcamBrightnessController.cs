@@ -17,10 +17,14 @@ public sealed class WebcamBrightnessController : IDisposable
     private readonly List<MonitorDescriptor> _monitors = [];
     private MonitorDescriptor? _selectedMonitor;
     private GestureWorker? _gestureWorker;
+    private AmbientAutoWorker? _autoWorker;
     private GesturePhase _gesturePhase = GesturePhase.Stopped;
     private string _gestureMessage = "Gesture control is off. The camera is released.";
+    private AutoPhase _autoPhase = AutoPhase.Stopped;
+    private string _autoMessage = "Ambient auto is off. The webcam is not being used.";
     private string? _monitorEnumerationError;
     private bool _gestureEnabled;
+    private bool _autoEnabled;
     private bool _startWithWindows;
     private bool _disposed;
 
@@ -74,6 +78,16 @@ public sealed class WebcamBrightnessController : IDisposable
     public int TargetFps => _settings.TargetFps;
 
     public string DiagnosticsLogPath => _diagnostics.FilePath;
+
+    public bool IsAutoEnabled => _autoEnabled;
+
+    public AutoPhase AutoPhase => _autoPhase;
+
+    public string AutoMessage => _autoMessage;
+
+    public int AutoIntervalSeconds => _settings.AutoIntervalSeconds;
+
+    public double AutoSensitivity => _settings.AutoSensitivity;
 
     public string BrightnessStatus
     {
@@ -160,6 +174,14 @@ public sealed class WebcamBrightnessController : IDisposable
             StopGestureInternal("Gesture control stopped because DDC/CI is unavailable.");
         }
 
+        if (_autoEnabled && (!_brightness.HasDevice || selectionChanged))
+        {
+            StopAutoInternal(
+                selectionChanged
+                    ? "Ambient auto stopped because the output monitor changed."
+                    : "Ambient auto stopped because DDC/CI is unavailable.");
+        }
+
         if (selectionChanged && !_gestureEnabled)
         {
             _gesturePhase = GesturePhase.Stopped;
@@ -179,6 +201,11 @@ public sealed class WebcamBrightnessController : IDisposable
         _selectedMonitor = monitor;
         _diagnostics.Write($"SelectMonitor: '{monitor.FriendlyName}' id='{monitor.StableId}'.");
         _settings.TargetMonitorId = monitor.StableId;
+        if (_autoEnabled)
+        {
+            StopAutoInternal("Ambient auto stopped because the output monitor changed.");
+        }
+
         _settingsStore.Save(_settings);
         _brightness.SelectMonitor(monitor);
 
@@ -212,11 +239,89 @@ public sealed class WebcamBrightnessController : IDisposable
         }
     }
 
+    public void ToggleAutoBrightness()
+    {
+        if (_autoEnabled)
+        {
+            StopAutoBrightness();
+        }
+        else
+        {
+            StartAutoBrightness();
+        }
+    }
+
+    public void StartAutoBrightness()
+    {
+        if (_disposed || _autoEnabled)
+        {
+            return;
+        }
+
+        if (_gestureEnabled)
+        {
+            StopGestureInternal("Gesture control stopped because ambient auto was enabled.");
+        }
+
+        DisposePreviousAutoWorker();
+
+        if (_selectedMonitor is null || !_brightness.HasDevice)
+        {
+            _autoPhase = AutoPhase.Faulted;
+            _autoMessage = "Select a working DDC/CI monitor before enabling ambient auto.";
+            OnStateChanged();
+            return;
+        }
+
+        var options = new AmbientAutoWorkerOptions
+        {
+            CameraIndex = _settings.CameraIndex,
+            IntervalSeconds = _settings.AutoIntervalSeconds,
+            Sensitivity = _settings.AutoSensitivity,
+            MinimumPercent = _settings.AutoMinimumPercent,
+            MaximumPercent = _settings.AutoMaximumPercent,
+            BiasPercent = _settings.AutoBiasPercent,
+            DeadbandPercent = _settings.AutoDeadbandPercent,
+            MaxStepPercent = _settings.AutoMaxStepPercent,
+            Exposure = _settings.AutoExposure,
+            RoiTopFraction = _settings.AutoRoiTopFraction,
+        };
+        var worker = new AmbientAutoWorker(
+            options,
+            percent => _brightness.SetPercent(percent, BrightnessChangeSource.Auto),
+            () => _brightness.ReportedPercent,
+            message => _diagnostics.Write("[AmbientAuto] " + message));
+        worker.StatusChanged += status => OnAutoWorkerStatus(worker, status);
+
+        _autoWorker = worker;
+        _autoEnabled = true;
+        _autoPhase = AutoPhase.Starting;
+        _autoMessage = "Ambient auto is starting…";
+        OnStateChanged();
+        worker.Start();
+    }
+
+    public void StopAutoBrightness()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        StopAutoInternal("Ambient auto is off. The webcam is not being used.");
+        OnStateChanged();
+    }
+
     public void StartGesture()
     {
         if (_disposed || _gestureEnabled)
         {
             return;
+        }
+
+        if (_autoEnabled)
+        {
+            StopAutoInternal("Ambient auto stopped because gesture control was enabled.");
         }
 
         DisposePreviousWorker();
@@ -269,6 +374,11 @@ public sealed class WebcamBrightnessController : IDisposable
             StopGestureInternal("Camera changed. Gesture control is off and the previous camera was released.");
         }
 
+        if (_autoEnabled)
+        {
+            StopAutoInternal("Camera changed. Ambient auto is off and the previous camera was released.");
+        }
+
         _settings.CameraIndex = index;
         _settingsStore.Save(_settings);
         OnStateChanged();
@@ -303,6 +413,42 @@ public sealed class WebcamBrightnessController : IDisposable
         OnStateChanged();
     }
 
+    public void SetAutoIntervalSeconds(int seconds)
+    {
+        seconds = Math.Clamp(seconds, 5, 3600);
+        if (_disposed || _settings.AutoIntervalSeconds == seconds)
+        {
+            return;
+        }
+
+        if (_autoEnabled)
+        {
+            StopAutoInternal("Interval changed. Ambient auto stopped; enable it again to use the new interval.");
+        }
+
+        _settings.AutoIntervalSeconds = seconds;
+        _settingsStore.Save(_settings);
+        OnStateChanged();
+    }
+
+    public void SetAutoSensitivity(double sensitivity)
+    {
+        sensitivity = Math.Round(Math.Clamp(sensitivity, 2.0, 24.0), 1);
+        if (_disposed || Math.Abs(_settings.AutoSensitivity - sensitivity) < 0.0001)
+        {
+            return;
+        }
+
+        if (_autoEnabled)
+        {
+            StopAutoInternal("Sensitivity changed. Ambient auto stopped; enable it again to use the new sensitivity.");
+        }
+
+        _settings.AutoSensitivity = sensitivity;
+        _settingsStore.Save(_settings);
+        OnStateChanged();
+    }
+
     public void WriteDiagnosticLine(string message)
     {
         _diagnostics.Write(message);
@@ -321,6 +467,25 @@ public sealed class WebcamBrightnessController : IDisposable
         if (status.Phase is GesturePhase.Faulted or GesturePhase.Stopped)
         {
             _gestureEnabled = false;
+        }
+
+        OnStateChanged();
+    }
+
+    private void OnAutoWorkerStatus(AmbientAutoWorker worker, AutoBrightnessStatus status)
+    {
+        if (_disposed || !ReferenceEquals(_autoWorker, worker))
+        {
+            return;
+        }
+
+        _autoPhase = status.Phase;
+        _autoMessage = status.Message;
+        _diagnostics.Write($"[Auto status] {status.Phase}: {status.Message}");
+
+        if (status.Phase is AutoPhase.Faulted or AutoPhase.Stopped)
+        {
+            _autoEnabled = false;
         }
 
         OnStateChanged();
@@ -358,6 +523,11 @@ public sealed class WebcamBrightnessController : IDisposable
             StopGestureInternal("Gesture control stopped because DDC/CI is unavailable: " + message);
         }
 
+        if (_autoEnabled)
+        {
+            StopAutoInternal("Ambient auto stopped because DDC/CI is unavailable: " + message);
+        }
+
         OnStateChanged();
     }
 
@@ -382,6 +552,36 @@ public sealed class WebcamBrightnessController : IDisposable
     {
         var previous = _gestureWorker;
         _gestureWorker = null;
+        if (previous is null)
+        {
+            return;
+        }
+
+        previous.Stop();
+        previous.Dispose();
+    }
+
+    private void StopAutoInternal(string message)
+    {
+        var worker = _autoWorker;
+        _autoWorker = null;
+        _autoEnabled = false;
+        _autoPhase = AutoPhase.Stopped;
+        _autoMessage = message;
+
+        if (worker is null)
+        {
+            return;
+        }
+
+        worker.Stop();
+        worker.Dispose();
+    }
+
+    private void DisposePreviousAutoWorker()
+    {
+        var previous = _autoWorker;
+        _autoWorker = null;
         if (previous is null)
         {
             return;
@@ -420,6 +620,11 @@ public sealed class WebcamBrightnessController : IDisposable
         _gestureWorker = null;
         worker?.Stop();
         worker?.Dispose();
+
+        var autoWorker = _autoWorker;
+        _autoWorker = null;
+        autoWorker?.Stop();
+        autoWorker?.Dispose();
 
         _brightness.BrightnessChanged -= OnBrightnessChanged;
         _brightness.Faulted -= OnBrightnessFaulted;

@@ -14,6 +14,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _openItem;
     private readonly ToolStripMenuItem _gestureItem;
+    private readonly ToolStripMenuItem _autoItem;
     private readonly ToolStripMenuItem _monitorMenu;
     private readonly ToolStripMenuItem _startupItem;
     private readonly ToolStripMenuItem _osdItem;
@@ -25,6 +26,8 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly Icon _trayIcon;
     private string? _monitorMenuSignature;
     private GesturePhase _lastGesturePhase = GesturePhase.Stopped;
+    private AutoPhase _lastAutoPhase = AutoPhase.Stopped;
+    private bool _autoCameraErrorNotified;
     private bool _trayHintShown;
     private bool _exiting;
     private bool _cleanedUp;
@@ -40,6 +43,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _openItem.Font = new Font(_openItem.Font, FontStyle.Bold);
         _gestureItem = new ToolStripMenuItem("Enable gesture control", null, OnGestureMenuItemClick);
         _gestureItem.ShortcutKeyDisplayString = "Ctrl+Alt+B";
+        _autoItem = new ToolStripMenuItem("Enable ambient auto", null, OnAutoMenuItemClick);
         _monitorMenu = new ToolStripMenuItem("Output monitor");
         _startupItem = new ToolStripMenuItem("Start with Windows", null, OnStartupMenuItemClick);
         _osdItem = new ToolStripMenuItem("Brightness overlay", null, OnOsdMenuItemClick);
@@ -51,6 +55,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         [
             _openItem,
             _gestureItem,
+            _autoItem,
             new ToolStripSeparator(),
             _monitorMenu,
             _startupItem,
@@ -112,6 +117,11 @@ public sealed class TrayApplicationContext : ApplicationContext
     private void OnGestureMenuItemClick(object? sender, EventArgs e)
     {
         _controller.ToggleGesture();
+    }
+
+    private void OnAutoMenuItemClick(object? sender, EventArgs e)
+    {
+        _controller.ToggleAutoBrightness();
     }
 
     private void OnStartupMenuItemClick(object? sender, EventArgs e)
@@ -250,8 +260,12 @@ public sealed class TrayApplicationContext : ApplicationContext
         _gestureItem.Text = c.IsGestureEnabled ? "Stop gesture control" : "Enable gesture control";
         _gestureItem.Checked = c.IsGestureEnabled;
         _gestureItem.Enabled = c.HasBrightnessControl || c.IsGestureEnabled;
+        _autoItem.Text = c.IsAutoEnabled ? "Stop ambient auto" : "Enable ambient auto";
+        _autoItem.Checked = c.IsAutoEnabled;
+        _autoItem.Enabled = c.HasBrightnessControl || c.IsAutoEnabled;
         _startupItem.Checked = c.StartWithWindows;
         _osdItem.Checked = c.ShowOsd;
+        var modeActive = c.IsGestureEnabled || c.IsAutoEnabled;
 
         var monitorSignature = string.Join(
             "|",
@@ -282,15 +296,15 @@ public sealed class TrayApplicationContext : ApplicationContext
             if (item is ToolStripMenuItem menuItem && item.Tag is MonitorDescriptor descriptor)
             {
                 menuItem.Checked = string.Equals(descriptor.StableId, c.SelectedMonitor?.StableId, StringComparison.Ordinal);
-                menuItem.Enabled = !c.IsGestureEnabled;
+                menuItem.Enabled = !modeActive;
             }
         }
 
-        _monitorMenu.Enabled = c.Monitors.Count > 0 && !c.IsGestureEnabled;
+        _monitorMenu.Enabled = c.Monitors.Count > 0 && !modeActive;
 
         var state = c.IsGestureEnabled
             ? c.GesturePhase == GesturePhase.Adjusting ? "adjusting" : "gesture on"
-            : "camera off";
+            : c.IsAutoEnabled ? "auto on" : "camera off";
         var trayText = $"Webcam Brightness - {c.BrightnessPercent}% - {state}";
         _notifyIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
 
@@ -303,6 +317,28 @@ public sealed class TrayApplicationContext : ApplicationContext
         }
 
         _lastGesturePhase = c.GesturePhase;
+
+        if (c.AutoPhase == AutoPhase.Faulted && _lastAutoPhase != AutoPhase.Faulted && !_mainForm.Visible)
+        {
+            var message = c.AutoMessage.Length > 240 ? c.AutoMessage[..240] : c.AutoMessage;
+            _notifyIcon.ShowBalloonTip(5000, "Webcam Brightness", message, ToolTipIcon.Warning);
+        }
+
+        if (c.IsAutoEnabled && c.AutoPhase == AutoPhase.CameraUnavailable && !_autoCameraErrorNotified)
+        {
+            _autoCameraErrorNotified = true;
+            if (!_mainForm.Visible)
+            {
+                var message = c.AutoMessage.Length > 240 ? c.AutoMessage[..240] : c.AutoMessage;
+                _notifyIcon.ShowBalloonTip(5000, "Webcam Brightness", message, ToolTipIcon.Warning);
+            }
+        }
+        else if (!c.IsAutoEnabled || c.AutoPhase is AutoPhase.Calibrated or AutoPhase.Adjusting or AutoPhase.Stable)
+        {
+            _autoCameraErrorNotified = false;
+        }
+
+        _lastAutoPhase = c.AutoPhase;
     }
 
     private void ShowWarning(string message)

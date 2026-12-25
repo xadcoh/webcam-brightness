@@ -97,6 +97,52 @@ internal static class SettingsStoreTests
             }
         });
 
+        TestHarness.Run("ambient auto settings normalize to safe ranges", () =>
+        {
+            var settings = new AppSettings
+            {
+                AutoIntervalSeconds = 1,
+                AutoSensitivity = double.NaN,
+                AutoMinimumPercent = 95,
+                AutoMaximumPercent = 30,
+                AutoBiasPercent = 999,
+                AutoDeadbandPercent = 0,
+                AutoMaxStepPercent = 100,
+                AutoExposure = -99,
+                AutoRoiTopFraction = 0.01,
+            };
+            settings.Normalize();
+            TestHarness.Equal(5, settings.AutoIntervalSeconds);
+            TestHarness.Equal(12.0, settings.AutoSensitivity);
+            TestHarness.Equal(90, settings.AutoMinimumPercent);
+            TestHarness.Equal(100, settings.AutoMaximumPercent);
+            TestHarness.Equal(30.0, settings.AutoBiasPercent);
+            TestHarness.Equal(1.0, settings.AutoDeadbandPercent);
+            TestHarness.Equal(30.0, settings.AutoMaxStepPercent);
+            TestHarness.Equal(-10.0, settings.AutoExposure);
+            TestHarness.Equal(0.15, settings.AutoRoiTopFraction);
+
+            settings.AutoIntervalSeconds = 99999;
+            settings.AutoSensitivity = 100;
+            settings.AutoMinimumPercent = 50;
+            settings.AutoMaximumPercent = 60;
+            settings.AutoBiasPercent = -999;
+            settings.AutoDeadbandPercent = 99;
+            settings.AutoMaxStepPercent = 0;
+            settings.AutoExposure = 0;
+            settings.AutoRoiTopFraction = 2;
+            settings.Normalize();
+            TestHarness.Equal(3600, settings.AutoIntervalSeconds);
+            TestHarness.Equal(24.0, settings.AutoSensitivity);
+            TestHarness.Equal(50, settings.AutoMinimumPercent);
+            TestHarness.Equal(60, settings.AutoMaximumPercent);
+            TestHarness.Equal(-30.0, settings.AutoBiasPercent);
+            TestHarness.Equal(15.0, settings.AutoDeadbandPercent);
+            TestHarness.Equal(1.0, settings.AutoMaxStepPercent);
+            TestHarness.Equal(-1.0, settings.AutoExposure);
+            TestHarness.Equal(0.6, settings.AutoRoiTopFraction);
+        });
+
         Console.WriteLine();
     }
 }

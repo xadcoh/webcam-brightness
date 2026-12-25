@@ -18,6 +18,10 @@ public sealed class MainForm : Form
     private Label _monitorStatusLabel = null!;
     private Label _brightnessValueLabel = null!;
     private TrackBar _brightnessTrack = null!;
+    private Button _autoButton = null!;
+    private Label _autoStatusLabel = null!;
+    private NumericUpDown _autoInterval = null!;
+    private NumericUpDown _autoSensitivity = null!;
     private Button _gestureButton = null!;
     private Label _gestureStatusLabel = null!;
     private NumericUpDown _cameraIndex = null!;
@@ -50,9 +54,10 @@ public sealed class MainForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "Webcam Brightness";
-        ClientSize = new Size(628, 724);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
+        ClientSize = new Size(628, 916);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
+        MinimumSize = new Size(600, 500);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(246, 248, 251);
         Font = new Font("Segoe UI", 9F);
@@ -63,7 +68,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             AutoScroll = true,
             ColumnCount = 1,
-            RowCount = 6,
+            RowCount = 7,
             Padding = new Padding(22, 18, 22, 16),
             BackColor = BackColor,
         };
@@ -90,14 +95,15 @@ public sealed class MainForm : Form
             Font = new Font("Segoe UI", 10F),
             ForeColor = Muted,
             Margin = new Padding(1, 2, 0, 0),
-            Text = "Control your external HDMI monitor's backlight with a grab-and-move hand gesture.",
+            Text = "Control your external HDMI monitor's backlight with a hand gesture or ambient light.",
         };
         root.Controls.Add(subtitle, 0, 1);
 
         root.Controls.Add(BuildMonitorGroup(), 0, 2);
         root.Controls.Add(BuildBrightnessGroup(), 0, 3);
-        root.Controls.Add(BuildGestureGroup(), 0, 4);
-        root.Controls.Add(BuildOptionsAndFooter(), 0, 5);
+        root.Controls.Add(BuildAutoGroup(), 0, 4);
+        root.Controls.Add(BuildGestureGroup(), 0, 5);
+        root.Controls.Add(BuildOptionsAndFooter(), 0, 6);
 
         Controls.Add(root);
         ResumeLayout(performLayout: true);
@@ -204,6 +210,110 @@ public sealed class MainForm : Form
 
         var hint = MakeHint("Real monitor backlight over DDC/CI. The 10% minimum keeps the screen usable if a gesture glitches.");
         layout.Controls.Add(hint, 0, 2);
+        layout.SetColumnSpan(hint, 2);
+
+        group.Controls.Add(layout);
+        return group;
+    }
+
+    private GroupBox BuildAutoGroup()
+    {
+        var group = CreateGroup("Ambient auto brightness (webcam)");
+        var layout = CreateGroupLayout(columns: 2, rows: 4);
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        _autoButton = new Button
+        {
+            BackColor = Color.FromArgb(16, 112, 108),
+            Dock = DockStyle.Fill,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
+            ForeColor = Color.White,
+            Height = 40,
+            Margin = new Padding(0, 0, 0, 9),
+            Text = "Enable ambient auto",
+            UseVisualStyleBackColor = false,
+        };
+        _autoButton.FlatAppearance.BorderSize = 0;
+        _autoButton.Click += (_, _) => _controller.ToggleAutoBrightness();
+        layout.Controls.Add(_autoButton, 0, 0);
+        layout.SetColumnSpan(_autoButton, 2);
+
+        _autoStatusLabel = new Label
+        {
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 9.5F),
+            ForeColor = Ink,
+            Height = 40,
+            Margin = new Padding(0, 0, 0, 4),
+            Text = "Ambient auto is off. The webcam is not being used.",
+        };
+        layout.Controls.Add(_autoStatusLabel, 0, 1);
+        layout.SetColumnSpan(_autoStatusLabel, 2);
+
+        var controls = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 4,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 1, 0, 0),
+            Padding = new Padding(0),
+            RowCount = 1,
+        };
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        controls.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var intervalCaption = MakeHint("Interval (seconds)");
+        intervalCaption.AutoSize = true;
+        intervalCaption.Dock = DockStyle.None;
+        intervalCaption.Anchor = AnchorStyles.Left;
+        intervalCaption.Margin = new Padding(0, 5, 6, 0);
+        controls.Controls.Add(intervalCaption, 0, 0);
+
+        _autoInterval = new NumericUpDown
+        {
+            Anchor = AnchorStyles.Left,
+            Increment = 1,
+            Maximum = 3600,
+            Minimum = 5,
+            Margin = new Padding(0, 0, 22, 0),
+            TextAlign = HorizontalAlignment.Center,
+            Width = 72,
+        };
+        _autoInterval.ValueChanged += OnAutoIntervalChanged;
+        controls.Controls.Add(_autoInterval, 1, 0);
+
+        var sensitivityCaption = MakeHint("Light sensitivity");
+        sensitivityCaption.AutoSize = true;
+        sensitivityCaption.Dock = DockStyle.None;
+        sensitivityCaption.Anchor = AnchorStyles.Left;
+        sensitivityCaption.Margin = new Padding(0, 5, 6, 0);
+        controls.Controls.Add(sensitivityCaption, 2, 0);
+
+        _autoSensitivity = new NumericUpDown
+        {
+            Anchor = AnchorStyles.Left,
+            DecimalPlaces = 1,
+            Increment = 0.5M,
+            Maximum = 24,
+            Minimum = 2,
+            Margin = new Padding(0),
+            TextAlign = HorizontalAlignment.Center,
+            Width = 70,
+        };
+        _autoSensitivity.ValueChanged += OnAutoSensitivityChanged;
+        controls.Controls.Add(_autoSensitivity, 3, 0);
+        layout.Controls.Add(controls, 0, 2);
+        layout.SetColumnSpan(controls, 2);
+
+        var hint = MakeHint("Calibrates when enabled; the webcam is released between checks.");
+        layout.Controls.Add(hint, 0, 3);
         layout.SetColumnSpan(hint, 2);
 
         group.Controls.Add(layout);
@@ -448,9 +558,10 @@ public sealed class MainForm : Form
                 }
             }
 
+            var modeActive = _controller.IsGestureEnabled || _controller.IsAutoEnabled;
             _monitorCombo.SelectedIndex = selectedIndex;
-            _monitorCombo.Enabled = !_controller.IsGestureEnabled && _controller.Monitors.Count > 0;
-            _refreshButton.Enabled = !_controller.IsGestureEnabled;
+            _monitorCombo.Enabled = !modeActive && _controller.Monitors.Count > 0;
+            _refreshButton.Enabled = !modeActive;
 
             _monitorStatusLabel.Text = _controller.BrightnessStatus;
             _monitorStatusLabel.ForeColor = _controller.HasBrightnessControl ? Success : Warning;
@@ -460,14 +571,14 @@ public sealed class MainForm : Form
                 _controller.BrightnessPercent,
                 BrightnessMath.MinimumControlledPercent,
                 BrightnessMath.MaximumControlledPercent);
-            _brightnessTrack.Enabled = hasControl && !_controller.IsGestureEnabled;
+            _brightnessTrack.Enabled = hasControl && !modeActive;
             if (hasControl)
             {
                 // DDC/CI writes finish after the slider event. Do not pull the
                 // thumb backwards to an intermediate value while the user is
                 // still dragging or using the keyboard; the final worker event
                 // catches up shortly after the last interaction.
-                var followController = _controller.IsGestureEnabled ||
+                var followController = modeActive ||
                                        (DateTime.UtcNow - _lastBrightnessInteractionUtc).TotalMilliseconds > 400;
                 if (followController)
                 {
@@ -484,6 +595,28 @@ public sealed class MainForm : Form
                 _brightnessValueLabel.ForeColor = Muted;
             }
 
+            _autoButton.Text = _controller.IsAutoEnabled
+                ? "Stop ambient auto"
+                : "Enable ambient auto";
+            StyleAutoButton(_controller.IsAutoEnabled);
+            _autoStatusLabel.Text = _controller.AutoMessage;
+            _autoStatusLabel.ForeColor = _controller.AutoPhase switch
+            {
+                AutoPhase.Faulted => Danger,
+                AutoPhase.CameraUnavailable => Warning,
+                _ => Ink,
+            };
+            _autoInterval.Enabled = !_controller.IsAutoEnabled;
+            _autoSensitivity.Enabled = !_controller.IsAutoEnabled;
+            _autoInterval.Value = Math.Clamp(
+                _controller.AutoIntervalSeconds,
+                (int)_autoInterval.Minimum,
+                (int)_autoInterval.Maximum);
+            _autoSensitivity.Value = Math.Clamp(
+                (decimal)_controller.AutoSensitivity,
+                _autoSensitivity.Minimum,
+                _autoSensitivity.Maximum);
+
             _gestureButton.Text = _controller.IsGestureEnabled
                 ? "Stop gesture control"
                 : "Enable gesture control";
@@ -491,7 +624,7 @@ public sealed class MainForm : Form
             _gestureStatusLabel.Text = _controller.GestureMessage;
             _gestureStatusLabel.ForeColor = _controller.GesturePhase == GesturePhase.Faulted ? Danger : Ink;
 
-            _cameraIndex.Enabled = !_controller.IsGestureEnabled;
+            _cameraIndex.Enabled = !modeActive;
             _cameraIndex.Value = Math.Clamp(_controller.CameraIndex, 0, 20);
 
             _startWithWindowsCheck.Checked = _controller.StartWithWindows;
@@ -518,6 +651,24 @@ public sealed class MainForm : Form
             _gestureButton.ForeColor = Color.White;
             _gestureButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(19, 83, 181);
             _gestureButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(16, 69, 151);
+        }
+    }
+
+    private void StyleAutoButton(bool active)
+    {
+        if (active)
+        {
+            _autoButton.BackColor = Color.FromArgb(226, 231, 238);
+            _autoButton.ForeColor = Ink;
+            _autoButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(214, 221, 231);
+            _autoButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(200, 210, 223);
+        }
+        else
+        {
+            _autoButton.BackColor = Color.FromArgb(16, 112, 108);
+            _autoButton.ForeColor = Color.White;
+            _autoButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(12, 96, 93);
+            _autoButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(10, 82, 80);
         }
     }
 
@@ -559,6 +710,26 @@ public sealed class MainForm : Form
         }
 
         _controller.SetCameraIndex((int)_cameraIndex.Value);
+    }
+
+    private void OnAutoIntervalChanged(object? sender, EventArgs e)
+    {
+        if (_updatingUi)
+        {
+            return;
+        }
+
+        _controller.SetAutoIntervalSeconds((int)_autoInterval.Value);
+    }
+
+    private void OnAutoSensitivityChanged(object? sender, EventArgs e)
+    {
+        if (_updatingUi)
+        {
+            return;
+        }
+
+        _controller.SetAutoSensitivity((double)_autoSensitivity.Value);
     }
 
     private void OnStartWithWindowsChanged(object? sender, EventArgs e)
@@ -612,6 +783,45 @@ public sealed class MainForm : Form
         }
 
         base.OnFormClosing(e);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        FitWindowToScreen();
+    }
+
+    private void FitWindowToScreen()
+    {
+        // The full layout is tall. On a high-DPI laptop panel it may be taller
+        // than the working area; shrink the window and let the root panel scroll
+        // instead of placing controls below the screen. It remains resizable.
+        var area = Screen.FromControl(this).WorkingArea;
+        if (Height > area.Height)
+        {
+            var wantedHeight = Math.Max(MinimumSize.Height, area.Height);
+            ClientSize = new Size(ClientSize.Width, Math.Max(100, ClientSize.Height - (Height - wantedHeight)));
+        }
+
+        if (Left < area.Left)
+        {
+            Left = area.Left;
+        }
+
+        if (Top < area.Top)
+        {
+            Top = area.Top;
+        }
+
+        if (Right > area.Right)
+        {
+            Left = Math.Max(area.Left, area.Right - Width);
+        }
+
+        if (Bottom > area.Bottom)
+        {
+            Top = Math.Max(area.Top, area.Bottom - Height);
+        }
     }
 
     protected override void Dispose(bool disposing)

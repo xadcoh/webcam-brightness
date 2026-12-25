@@ -38,6 +38,15 @@ internal static class TestHarness
         }
     }
 
+    public static void Near(double expected, double actual, double tolerance, string? context = null)
+    {
+        if (double.IsNaN(actual) || Math.Abs(expected - actual) > tolerance)
+        {
+            throw new InvalidOperationException(
+                $"{(context is null ? string.Empty : context + ": ")}expected {expected} ± {tolerance}, got {actual}");
+        }
+    }
+
     public static int Finish()
     {
         Console.WriteLine();
