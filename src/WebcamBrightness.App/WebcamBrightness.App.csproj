@@ -10,7 +10,7 @@
     <AssemblyName>WebcamBrightness</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Product>Webcam Brightness</Product>
     <Description>Control an external monitor's DDC/CI backlight with a webcam grab gesture.</Description>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

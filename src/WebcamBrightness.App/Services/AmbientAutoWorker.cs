@@ -224,9 +224,10 @@ public sealed class AmbientAutoWorker : IDisposable
     private ProbeResult ProbeOnce(CancellationToken token)
     {
         VideoCapture? capture = null;
+        var backend = VideoCaptureAPIs.ANY;
         try
         {
-            capture = OpenCamera(_options.CameraIndex, out var backend);
+            capture = OpenCamera(_options.CameraIndex, out backend);
             if (capture is null)
             {
                 return ProbeResult.Failed(
@@ -291,6 +292,11 @@ public sealed class AmbientAutoWorker : IDisposable
         }
         finally
         {
+            if (capture is not null && backend == VideoCaptureAPIs.DSHOW)
+            {
+                RestoreCameraAutoExposure(capture);
+            }
+
             try
             {
                 capture?.Release();
@@ -300,6 +306,36 @@ public sealed class AmbientAutoWorker : IDisposable
             }
 
             capture?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The fixed exposure is only for our measurement frames. Always hand the
+    /// webcam back in automatic-exposure mode before releasing it; otherwise UVC
+    /// camera settings can persist and leave every other camera app looking dark
+    /// after ambient auto stops.
+    /// </summary>
+    private void RestoreCameraAutoExposure(VideoCapture capture)
+    {
+        try
+        {
+            // DirectShow: 0.75 selects automatic exposure (0.25 is manual).
+            var restored = capture.Set(VideoCaptureProperties.AutoExposure, 0.75);
+            if (!restored)
+            {
+                Thread.Sleep(60);
+                restored = capture.Set(VideoCaptureProperties.AutoExposure, 0.75);
+            }
+
+            var autoReadback = capture.Get(VideoCaptureProperties.AutoExposure);
+            var exposureReadback = capture.Get(VideoCaptureProperties.Exposure);
+            _log?.Invoke(
+                $"restore camera auto exposure: Set(AutoExposure=0.75) -> {restored}; " +
+                $"readback auto={autoReadback:F2}, exposure={exposureReadback:F2}");
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke("failed to restore camera auto exposure: " + ex.Message);
         }
     }
 

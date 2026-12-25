@@ -24,7 +24,7 @@ The fist detector looks at the four non-thumb fingers. A closed fist has all fou
 1. Set the monitor to a comfortable brightness in the current room, using the manual slider. (This becomes the starting anchor.)
 2. Optionally set **Interval (seconds)** and **Light sensitivity** in the Ambient auto brightness section.
 3. Click **Enable ambient auto**. The first valid webcam check calibrates to the current ambient light and current brightness; it does not change brightness on that first check.
-4. At every interval the app briefly opens the webcam, measures ambient light, closes the webcam, and—if the light changed enough—applies a bounded brightness step. The camera is released between checks.
+4. At every interval the app briefly opens the webcam, measures ambient light, closes the webcam, and—if the light changed enough—applies a bounded brightness step. The camera is released between checks with **automatic exposure turned back on**.
 5. Click **Stop ambient auto** to stop and release everything.
 
 Auto mode follows changes relative to where it was enabled. With the default sensitivity of 12, ambient light getting twice as bright raises the target by 12 percentage points; half as bright lowers it by 12. It is not trying to guess an absolute "nice" brightness.
@@ -48,6 +48,8 @@ target = anchorBrightness
 ```
 
 With the defaults, a 2× ambient-light increase adds 12 points. The anchor is deliberately not persisted: every time you enable ambient auto it recalibrates to the room and brightness at that moment. If your idea of comfortable changes, simply stop auto, set a new brightness, and enable it again. `autoBiasPercent` and `autoMinimumPercent` in the settings file let you bias the curve without stopping.
+
+Fixed exposure is used only for the app's own measurement frames. Before releasing the webcam—after every check, on Stop, and during normal shutdown—ambient auto switches DirectShow automatic exposure back on so other camera apps are not left with a dark, fixed-exposure feed. This cleanup was added in **v1.2.1**; v1.2.0 could leave the camera in fixed-exposure mode.
 
 ## Download and run
 
@@ -101,7 +103,7 @@ This app uses the correct boundary: a normal per-user tray app, started at sign-
 
 - **Local only.** There is no runtime network code, telemetry, cloud inference, or upload. Camera frames are processed in memory and discarded. Frames are never saved or displayed in the main window.
 - **Camera on demand.** No camera device or hand model is opened until gesture control is enabled. Ambient auto opens the webcam only for a short check at each interval and releases it afterward. Stopping either mode or exiting disposes the corresponding worker.
-- **Camera LED is honest.** Gesture mode keeps the LED on because it reads continuously while armed. Auto mode's LED comes on briefly during each check and goes off when the camera is released. The automatic first calibration takes a few extra frames.
+- **Camera LED is honest.** Gesture mode keeps the LED on because it reads continuously while armed. Auto mode's LED comes on briefly during each check and goes off when the camera is released. The automatic first calibration takes a few extra frames. Automatic exposure is restored before the camera is released after every check.
 - **Efficient inference.** Gesture capture is requested at 640×480. Frames are processed at most 15 times per second. Once a palm is found, the landmark model reuses that crop for two more processed frames before running full-frame palm detection again. A low-presence or missing hand forces immediate re-detection.
 - **Cheap ambient analysis.** Auto mode requests 320×240 and processes only the upper 35% of the view with a grayscale histogram/median—no neural network. Only about five frames per interval are analyzed.
 - **CPU inference.** ONNX Runtime uses the CPU execution provider with two inference threads; no GPU or DirectML runtime is required. Auto mode does not involve ONNX Runtime.
@@ -155,7 +157,7 @@ Ambient auto settings:
 - `autoBiasPercent` (-30–30, default 0): shifts every auto target; positive is brighter.
 - `autoDeadbandPercent` (1–15, default 4): targets within this many points of current brightness are ignored.
 - `autoMaxStepPercent` (1–30, default 10): maximum change applied by one confirmed check.
-- `autoExposure` (-10 to -1, default -5): fixed DirectShow exposure in log2 seconds (for example, -5 ≈ 1/32 s). Make it more negative if ambient readings are always clipped/near white; make it less negative if they are always near black. Exposure is locked so the camera does not auto-compensate the very light changes being measured.
+- `autoExposure` (-10 to -1, default -5): fixed DirectShow exposure in log2 seconds for the app's measurement frames only (for example, -5 ≈ 1/32 s). Make it more negative if ambient readings are always clipped/near white; make it less negative if they are always near black. Exposure is locked during the short check so the camera does not auto-compensate the very light changes being measured, then automatic exposure is restored before release.
 - `autoRoiTopFraction` (0.15–0.60, default 0.35): top portion of the camera frame used for the light reading. Keeping the upper region avoids most of the user's clothing and body.
 
 Out-of-range values are clamped, and a missing or corrupt file falls back to defaults. The app never writes camera frames to disk. The auto anchor is not stored; each enable recalibrates.
@@ -181,6 +183,24 @@ Out-of-range values are clamped, and a missing or corrupt file falls back to def
 - **Too sensitive or too sluggish.** Stop auto, adjust **Light sensitivity**, then enable auto again. Lower values make smaller brightness changes; higher values react more strongly. Strength of the response also depends on the fixed exposure.
 - **Always dark, always clipped, or mismapped.** Check the diagnostics log (`Open diagnostics log` in the tray menu) for lines beginning `[AmbientAuto]`. They include raw light median, clipped-pixel percentage, current/anchor/desired brightness, and the camera's exposure readback. If `clipped` is almost always high, make `autoExposure` more negative; if light values are near 0–2 in a visibly lit room, make it less negative. If the camera driver refuses manual exposure, the log says so and readings will be less responsive; try another camera index.
 - **Camera LED blinks every interval.** That is expected: auto mode opens the camera, discards warm-up frames, samples five frames, then releases it. The LED should be off between checks unless another app is using the camera. A solid LED while auto is on means a check may be in progress or the driver/camera is busy.
+
+### Webcam feed is very dark after stopping ambient auto
+
+Version 1.2.0 set the webcam to manual exposure (`autoExposure`, default -5) for its measurements but did not switch automatic exposure back on when releasing the camera. Some camera drivers retain that setting, so Windows Camera, Teams, and other apps then look very dark.
+
+**Use v1.2.1 or newer.** It always restores automatic exposure before releasing the webcam after every check. To recover a camera already left dark:
+
+1. Exit Webcam Brightness completely from the tray and close other camera apps.
+2. Download and extract the v1.2.1 build.
+3. Run the reset once from the Run dialog or a terminal:
+
+   ```powershell
+   .\WebcamBrightness.exe --reset-camera
+   ```
+
+   If the camera is not number 0, pass the index: `.\WebcamBrightness.exe --reset-camera 1`. The reset opens that camera through DirectShow, turns automatic exposure back on, releases it, writes an `exposure reset:` line to the diagnostics log, and shows a confirmation message. It exits without starting the tray app.
+
+If the reset cannot open the camera, close every app using it and try again. As an alternative that does not depend on this app, disable and re-enable the webcam under **Device Manager → Cameras** (or restart Windows) to reload the driver defaults. If the feed is still dark after a successful reset, check the laptop's camera privacy shutter/switch and give automatic exposure a few seconds in a normally lit room.
 
 ### Camera problems
 
@@ -247,7 +267,7 @@ Auto mode is a small, separate worker with no ONNX involvement:
 1. Open the camera (DirectShow first, then Media Foundation) with the selected camera index and request 320×240.
 2. On DirectShow, switch off auto exposure and set the fixed `autoExposure` value. Discard six warm-up frames so stale auto-exposed frames cannot spoof the reading.
 3. Sample five frames. For each, crop the top `autoRoiTopFraction` of the view, convert to grayscale, and take the median. The median resists small bright hotspots such as a lamp; clipping (gray ≥ 250) is counted and logged.
-4. Take the median luminance across the five frames, then release the camera before processing/reporting.
+4. Take the median luminance across the five frames. Before releasing the camera—including on failure or cancellation—set DirectShow automatic exposure back on (`AutoExposure = 0.75`), then release it and process/report the reading.
 5. Feed that luminance and the current DDC brightness to `AmbientBrightnessPolicy`: EMA smoother → anchor-based log2 curve → deadband → two-sample direction confirmation → bounded step → rate-limited DDC/CI write.
 
 If no usable frame arrives, nothing is written and the worker retries at the next interval.
