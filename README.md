@@ -38,7 +38,7 @@ The executable is unsigned. Windows SmartScreen may show a warning on first laun
 5. Make the grab-and-move gesture described above.
 6. Click **Stop gesture control**, press **Ctrl+Alt+B** again, or use the tray command. The camera is released and its LED goes off.
 
-Closing the control window with the X button only hides it to the notification area. Right-click the tray icon and choose **Exit** to quit completely.
+Closing the control window with the X button only hides it to the notification area. Right-click the tray icon and choose **Exit** to quit completely. If gesture control is armed when you hide the window, it keeps running and the webcam LED stays on; stop gesture control first (or press **Ctrl+Alt+B**) if you want the camera released.
 
 ### Options
 
@@ -223,4 +223,4 @@ See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). In short:
 - OpenCvSharp and OpenCV — Apache-2.0; OpenCV's bundled FFmpeg video I/O plugin is LGPL-2.1.
 - `tests/WebcamBrightness.Tests/Assets/fist.jpg` — CC0, a resized copy of a photo by Wilfredo Rodríguez.
 
-The repository does not currently include a license for its own source code. Add one before redistributing the code under terms of your choice.
+No license has been selected yet for this repository's original source code. The third-party components retain their own licenses as described above.

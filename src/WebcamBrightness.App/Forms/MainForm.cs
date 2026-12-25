@@ -24,6 +24,7 @@ public sealed class MainForm : Form
     private CheckBox _startWithWindowsCheck = null!;
     private CheckBox _osdCheck = null!;
     private string? _monitorSignature;
+    private DateTime _lastBrightnessInteractionUtc = DateTime.MinValue;
     private bool _updatingUi;
     private bool _allowClose;
 
@@ -460,9 +461,28 @@ public sealed class MainForm : Form
                 BrightnessMath.MinimumControlledPercent,
                 BrightnessMath.MaximumControlledPercent);
             _brightnessTrack.Enabled = hasControl && !_controller.IsGestureEnabled;
-            _brightnessTrack.Value = hasControl ? percent : BrightnessMath.MinimumControlledPercent;
-            _brightnessValueLabel.Text = hasControl ? $"{percent}%" : "—";
-            _brightnessValueLabel.ForeColor = hasControl ? Accent : Muted;
+            if (hasControl)
+            {
+                // DDC/CI writes finish after the slider event. Do not pull the
+                // thumb backwards to an intermediate value while the user is
+                // still dragging or using the keyboard; the final worker event
+                // catches up shortly after the last interaction.
+                var followController = _controller.IsGestureEnabled ||
+                                       (DateTime.UtcNow - _lastBrightnessInteractionUtc).TotalMilliseconds > 400;
+                if (followController)
+                {
+                    _brightnessTrack.Value = percent;
+                    _brightnessValueLabel.Text = $"{percent}%";
+                }
+
+                _brightnessValueLabel.ForeColor = Accent;
+            }
+            else
+            {
+                _brightnessTrack.Value = BrightnessMath.MinimumControlledPercent;
+                _brightnessValueLabel.Text = "—";
+                _brightnessValueLabel.ForeColor = Muted;
+            }
 
             _gestureButton.Text = _controller.IsGestureEnabled
                 ? "Stop gesture control"
@@ -526,6 +546,7 @@ public sealed class MainForm : Form
             return;
         }
 
+        _lastBrightnessInteractionUtc = DateTime.UtcNow;
         _brightnessValueLabel.Text = $"{_brightnessTrack.Value}%";
         _controller.SetBrightnessPercent(_brightnessTrack.Value);
     }

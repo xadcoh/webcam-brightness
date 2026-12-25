@@ -283,7 +283,7 @@ public sealed class GestureWorker : IDisposable
                 candidate.Set(VideoCaptureProperties.Fps, 30);
                 return candidate;
             }
-            catch (Exception ex) when (ex is OpenCVException or InvalidOperationException)
+            catch (Exception)
             {
                 candidate.Dispose();
             }
